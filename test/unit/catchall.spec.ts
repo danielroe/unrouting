@@ -3,7 +3,7 @@ import { addRoute, createRouter, findRoute } from 'rou3'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter as createVueRouter } from 'vue-router'
 import { compileFilePathMatcher, compileStringPathMatcher } from 'vue-router-5-6/unplugin'
-import { buildTree, parsePath, toRegExp, toRou3, toVueRouter4, toVueRouterPath, toVueRouterSegment } from '../../src'
+import { buildTree, parsePath, toRegExp, toRou3, toVueRouter4, toVueRouterPath, toVueRouterSegment, vueRouterToRou3 } from '../../src'
 
 const tree = (paths: string[]) => buildTree(paths)
 
@@ -176,5 +176,69 @@ describe('catchall: single', () => {
     expect(vueRouterResolve(mid, '/b/c')).toEqual({})
 
     expect(vueRouterResolve(route('b/[...rest]/c.vue'), '/b/c')).toBeNull()
+  })
+})
+
+describe('vueRouterToRou3 with single catch-alls', () => {
+  it('converts terminal catch-alls', () => {
+    expect(vueRouterToRou3('/docs/:slug(.*)?')).toEqual({
+      patterns: ['/docs/:slug(.*)'],
+      issues: [],
+    })
+    expect(vueRouterToRou3('/:slug(.*)')).toEqual({
+      patterns: ['/:slug(.*)'],
+      issues: [],
+    })
+    expect(vueRouterToRou3('/:slug(.*)?')).toEqual({
+      patterns: ['/:slug(.*)'],
+      issues: [],
+    })
+  })
+
+  it('converts a required terminal catch-all', () => {
+    const { patterns, issues } = vueRouterToRou3('/docs/:slug(.*)')
+    expect(patterns).toEqual(['/docs/:slug(.*)'])
+    expect(issues).toEqual([])
+
+    const router = createRouter()
+    addRoute(router, 'GET', patterns[0]!, true)
+    expect(findRoute(router, 'GET', '/docs/a/b')?.params).toEqual({ slug: 'a/b' })
+  })
+
+  it('converts mid-path catch-alls', () => {
+    expect(vueRouterToRou3('/b/:rest(.*)/c')).toEqual({
+      patterns: ['/b/:rest(.*)/c'],
+      issues: [],
+    })
+    expect(vueRouterToRou3('/b/:rest(.*)?/c')).toEqual({
+      patterns: ['/b/c', '/b/:rest(.*)/c'],
+      issues: [],
+    })
+    expect(vueRouterToRou3('/z/:p(.*)-end')).toEqual({
+      patterns: ['/z/:p(.*)-end'],
+      issues: [],
+    })
+    expect(vueRouterToRou3('/z/:p(.*)?-end')).toEqual({
+      patterns: ['/z/:p(.*)-end'],
+      issues: [],
+    })
+  })
+
+  it('matches an empty optional catch-all before another segment', () => {
+    for (const path of ['/b/:rest(.*)?/c', '/b/:rest([^/]*)*/c']) {
+      const router = createRouter()
+      for (const pattern of vueRouterToRou3(path).patterns)
+        addRoute(router, 'GET', pattern, pattern)
+      expect(findRoute(router, 'GET', '/b/c'), path).toBeTruthy()
+      expect(findRoute(router, 'GET', '/b/x/y/c')?.params, path).toEqual({ rest: 'x/y' })
+    }
+  })
+
+  it('collapses catch-alls', () => {
+    for (const path of ['/docs/:slug(.*)', '/docs/:slug(.*)?'])
+      expect(vueRouterToRou3(path, { collapse: true }).patterns).toEqual(['/docs/**'])
+    for (const path of ['/b/:rest(.*)/c', '/b/:rest(.*)?/c'])
+      expect(vueRouterToRou3(path, { collapse: true }).patterns).toEqual(['/b/**'])
+    expect(vueRouterToRou3('/:slug(.*)', { collapse: true }).patterns).toEqual(['/**'])
   })
 })

@@ -571,12 +571,20 @@ export function vueRouterToRou3(path: string, options: VueRouterToRou3Options = 
     // In collapse mode token-level issues are irrelevant: any segment that
     // could produce one is dynamic and gets replaced by `**` wholesale.
     const alternatives = vueRouterSegmentToRou3(rawSegment, tokens, expand, maxExpansions, collapse ? undefined : report)
+    const only = tokens.length === 1
+      ? tokens[0]!
+      : undefined
+    if (!collapse && only && isVueRouterCatchAll(only)) {
+      const isLast = segmentIndex === segments.length - 1
+      // rou3's `(.*)` cannot be empty before another segment.
+      if (!isLast && (only.modifier === '?' || only.modifier === '*'))
+        alternatives.unshift('')
+      // NOTE: rou3's `(.*)` also matches the empty tail, so `/docs/:slug(.*)` matches `/docs` in rou3 but not in vue-router.
+      // Ideally make them match, e.g. by enforcing the trailing slash.
+    }
     const overflows = variants.length * alternatives.length > maxExpansions
 
     if (collapse && (overflows || alternatives.some(alternative => !isStaticRou3Segment(alternative)))) {
-      const only = tokens.length === 1
-        ? tokens[0]!
-        : undefined
       if (only?.type === 'param' && !only.regexp) {
         if (only.modifier === '') {
           variants = variants.map(prefix => `${prefix}/:_`)

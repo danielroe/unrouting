@@ -569,7 +569,7 @@ describe('vueRouterToRou3', () => {
     expect(patterns('/pre-:path(.*)*')).toEqual(['/pre-:path(.*)'])
     expect(patterns('/:path(.*)/edit')).toEqual(['/:path(.*)/edit'])
     expect(patterns('/pre-:path([^/]*)*-post')).toEqual(['/pre-:path(.*)-post'])
-    expect(patterns('/:path([^/]*)*/edit')).toEqual(['/:path(.*)/edit'])
+    expect(patterns('/:path([^/]*)*/edit')).toEqual(['/edit', '/:path(.*)/edit'])
   })
 
   it('collapses catch-alls rou3 cannot represent', () => {
@@ -653,6 +653,12 @@ describe('vueRouterToRou3', () => {
       '/:a/:rest(.*)*',
       '/:pathMatch(.*)*',
       '/docs/:slug(.*)*',
+      '/docs/:slug(.*)?',
+      '/b/:rest(.*)/c',
+      '/b/:rest(.*)?/c',
+      '/b/:rest([^/]*)*/c',
+      '/z/:p(.*)-end',
+      '/z/:p(.*)?-end',
       '/files/:path+',
       '/files/:path+/raw',
       '/files/:path*/raw',
