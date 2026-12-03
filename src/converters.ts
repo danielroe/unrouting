@@ -69,7 +69,23 @@ export interface VueRouterEmitOptions<Attrs extends Record<string, string[]> = {
    * // For a route with modes: ['get'] → { ..., method: 'get' }
    */
   attrs?: Attrs
+
+  /**
+   * How to emit catch-all params (`[...slug]` and `[[...slug]]`).
+   *
+   * - `'repeatable'`: classic Vue Router syntax. Both forms become an
+   *   optional repeatable param (`:slug(.*)*`, or `:slug([^/]*)*` before other
+   *   segments), so `params.slug` is an array.
+   * - `'single'`: the syntax of vue-router's file-based routing. The param is
+   *   one string: `[...slug]` becomes `:slug(.*)` (required) and
+   *   `[[...slug]]` becomes `:slug(.*)?` (optional), at any position.
+   *
+   * @default 'repeatable'
+   */
+  catchall?: CatchallMode
 }
+
+export type CatchallMode = 'repeatable' | 'single'
 
 export interface Rou3Route {
   path: string
@@ -196,6 +212,8 @@ function optionsToKey(options?: VueRouterEmitOptions<Record<string, string[]>>):
       parts.push(`a:${k}=${v.join(',')}`)
     }
   }
+  if (options.catchall === 'single')
+    parts.push('c:single')
   return parts.join('|')
 }
 
@@ -226,6 +244,7 @@ export function toVueRouter4<const Attrs extends Record<string, string[]> = neve
   )
 
   const routes: IntermediateRoute[] = []
+  const catchall = options?.catchall
 
   for (const info of fileInfos) {
     const route: IntermediateRoute = {
@@ -256,7 +275,7 @@ export function toVueRouter4<const Attrs extends Record<string, string[]> = neve
         ? info.segments[i + 1]
         : undefined
       const hasNextNonIndex = !!nextSeg && !isIndexSegment(nextSeg)
-      const routePath = `/${toVueRouterSegment(seg, { hasSucceeding: hasNextNonIndex })}`
+      const routePath = `/${toVueRouterSegment(seg, { hasSucceeding: hasNextNonIndex, catchall })}`
       const fullPath = joinURL(route.path || '/', isIndex ? '/' : routePath)
       const normalizedFullPath = fullPath.replaceAll('([^/]*)*', '(.*)*')
 
@@ -318,7 +337,8 @@ export function toRou3(tree: RouteTree): Rou3Route[] {
               : `:${name}([^\\x2f]*)`
             break
           }
-          case 'catchall': {
+          case 'catchall':
+          case 'optional-catchall': {
             assertTerminalRou3Repeatable(info.segments, segmentIndex, segment, 'catchall')
             part += `:${name}*`
             break
@@ -913,7 +933,8 @@ function parseVueRouterSegment(segment: string): VueRouterPathToken[] {
 // so it never extends past a stop that provably dominates the ones beyond it,
 // which stops the engine from retrying splits that cannot succeed.
 
-type ParamType = Exclude<ParsedPathSegmentToken['type'], 'static' | 'group'>
+// `optional-catchall` is matched as `catchall`, which is already optional here.
+type ParamType = Exclude<ParsedPathSegmentToken['type'], 'static' | 'group' | 'optional-catchall'>
 
 type RegExpItem
   = | { kind: 'literal', value: string }
@@ -982,13 +1003,19 @@ export function toRegExp(tree: RouteTree): RegExpRoute[] {
         }
         const key = sanitizeCaptureGroup(token.value)
         keys.push(key)
-        tokens.push({ kind: 'param', type: token.type, key })
+        tokens.push({
+          kind: 'param',
+          type: token.type === 'optional-catchall'
+            ? 'catchall'
+            : token.type,
+          key,
+        })
       }
       if (!tokens.length)
         continue
 
       const isOptional = segment.every(t =>
-        t.type === 'optional' || t.type === 'catchall' || t.type === 'group' || t.type === 'optional-repeatable',
+        t.type === 'optional' || t.type === 'catchall' || t.type === 'optional-catchall' || t.type === 'group' || t.type === 'optional-repeatable',
       )
       if (isOptional)
         items.push({ kind: 'open' }, { kind: 'literal', value: '/' }, ...tokens, { kind: 'close' })
@@ -1163,6 +1190,22 @@ export interface ToVueRouterSegmentOptions {
    * tokens follow them in the same segment.
    */
   hasSucceeding?: boolean
+
+  /**
+   * How to emit catch-all params. See {@link VueRouterEmitOptions.catchall}.
+   *
+   * @default 'repeatable'
+   */
+  catchall?: CatchallMode
+}
+
+export interface ToVueRouterPathOptions {
+  /**
+   * How to emit catch-all params. See {@link VueRouterEmitOptions.catchall}.
+   *
+   * @default 'repeatable'
+   */
+  catchall?: CatchallMode
 }
 
 /**
@@ -1178,6 +1221,7 @@ export function toVueRouterSegment(
   options?: ToVueRouterSegmentOptions,
 ): string {
   const hasSucceeding = options?.hasSucceeding ?? false
+  const single = options?.catchall === 'single'
   let out = ''
   for (const [index, token] of tokens.entries()) {
     switch (token.type) {
@@ -1204,9 +1248,17 @@ export function toVueRouterSegment(
         break
 
       case 'catchall':
-        out += hasSucceeding || tokens.slice(index + 1).some(t => t.type !== 'group')
-          ? `:${token.value}([^/]*)*`
-          : `:${token.value}(.*)*`
+      case 'optional-catchall':
+        if (single) {
+          out += token.type === 'catchall'
+            ? `:${token.value}(.*)`
+            : `:${token.value}(.*)?`
+        }
+        else {
+          out += hasSucceeding || tokens.slice(index + 1).some(t => t.type !== 'group')
+            ? `:${token.value}([^/]*)*`
+            : `:${token.value}(.*)*`
+        }
         break
     }
   }
@@ -1222,7 +1274,7 @@ export function toVueRouterSegment(
  * const parsed = parsePath(['users/[id].vue'])[0]
  * toVueRouterPath(parsed.segments) // => '/users/:id()'
  */
-export function toVueRouterPath(segments: ParsedPathSegment[]): string {
+export function toVueRouterPath(segments: ParsedPathSegment[], options?: ToVueRouterPathOptions): string {
   let path = ''
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i]
@@ -1238,7 +1290,7 @@ export function toVueRouterPath(segments: ParsedPathSegment[]): string {
     const nextNonIndex = segments.slice(i + 1).find(s => !isIndexSegment(s) && !s.every(t => t.type === 'group'))
     const hasSucceeding = !!nextNonIndex
 
-    path += `/${toVueRouterSegment(seg, { hasSucceeding })}`
+    path += `/${toVueRouterSegment(seg, { hasSucceeding, catchall: options?.catchall })}`
   }
   return path || '/'
 }
@@ -1374,7 +1426,7 @@ const UNESCAPED_COLON_RE = /(?:^|[^\\]):/
 
 function computeScoreSegments(route: IntermediateRoute): number[] {
   return route.path.split('/').filter(Boolean).map((part) => {
-    if (part.includes('(.*)*') || part.includes('([^/]*)*'))
+    if (part.includes('(.*)') || part.includes('([^/]*)*'))
       return -400
     if (UNESCAPED_COLON_RE.test(part)) {
       return part.includes('?')

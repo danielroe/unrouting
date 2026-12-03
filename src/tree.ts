@@ -316,6 +316,7 @@ function tokenToString(token: { type: string, value: string }): string {
     case 'dynamic': return `[${token.value}]`
     case 'optional': return `[[${token.value}]]`
     case 'catchall': return `[...${token.value}]`
+    case 'optional-catchall': return `[[...${token.value}]]`
     case 'repeatable': return `[${token.value}]+`
     case 'optional-repeatable': return `[[${token.value}]]+`
     case 'group': return `(${token.value})`

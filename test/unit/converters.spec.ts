@@ -687,7 +687,14 @@ describe('vueRouterToRou3', () => {
       '/blog/a',
       '/blog/a/b',
       '/docs',
+      '/docs/',
       '/docs/a/b',
+      '/b/c',
+      '/b//c',
+      '/b/x/c',
+      '/b/x/y/c',
+      '/z/-end',
+      '/z/a/b-end',
       '/files',
       '/files/a',
       '/files/a/b',
@@ -778,7 +785,17 @@ describe('vueRouterToRou3', () => {
           ...collect(route.children, path),
         ]
       })
-      for (const path of collect(toVueRouter4(tree(files)))) {
+      const allFiles = [
+        ...files,
+        'opt/[[...slug]].vue',
+        'mid/[[...rest]]/c.vue',
+        'z/[...p]-end.vue',
+      ]
+      const paths = [
+        ...collect(toVueRouter4(tree(allFiles))),
+        ...collect(toVueRouter4(tree(allFiles), { catchall: 'single' })),
+      ]
+      for (const path of paths) {
         for (const options of [
           {},
           { collapse: true },
