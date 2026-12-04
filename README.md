@@ -192,7 +192,8 @@ toVueRouterSegment(tokens) // => ':slug(.*)*'
 | Index | `index.vue` | Index page (maps to `/`) |
 | Dynamic | `[slug].vue` | Required parameter |
 | Optional | `[[slug]].vue` | Optional parameter |
-| Catchall | `[...slug].vue` | Catch-all (zero or more segments) |
+| Catchall | `[...slug].vue` | Catch-all (zero or more segments, or one or more with `catchall: 'single'`) |
+| Optional catchall | `[[...slug]].vue` | Catch-all (zero or more segments) |
 | Repeatable | `[slug]+.vue` | One or more segments |
 | Optional repeatable | `[[slug]]+.vue` | Zero or more segments |
 | Group | `(admin)/dashboard.vue` | Route group (transparent to path, stored in meta) |
@@ -276,8 +277,24 @@ interface VueRouterEmitOptions {
   getRouteName?: (rawName: string) => string
   /** Called when two routes produce the same name. */
   onDuplicateRouteName?: (name: string, file: string, existingFile: string) => void
+  /** How to emit catch-alls. @default 'repeatable' */
+  catchall?: 'repeatable' | 'single'
 }
 ```
+
+The `catchall` option selects the catch-all syntax:
+
+| File | `'repeatable'` (default) | `'single'` |
+|---|---|---|
+| `[...slug].vue` | `/:slug(.*)*` | `/:slug(.*)` |
+| `[[...slug]].vue` | `/:slug(.*)*` | `/:slug(.*)?` |
+| `docs/[...slug].vue` | `/docs/:slug(.*)*` | `/docs/:slug(.*)` |
+| `docs/[[...slug]].vue` | `/docs/:slug(.*)*` | `/docs/:slug(.*)?` |
+| `b/[...rest]/c.vue` | `/b/:rest([^/]*)*/c` | `/b/:rest(.*)/c` |
+| `b/[[...rest]]/c.vue` | `/b/:rest([^/]*)*/c` | `/b/:rest(.*)?/c` |
+| `z/[...p]-end.vue` | `/z/:p([^/]*)*-end` | `/z/:p(.*)-end` |
+
+With `'repeatable'`, both forms are optional repeatable params, so `params.slug` is an array. With `'single'`, the output matches the file-based routing of `vue-router/unplugin` (`compileFilePathMatcher`): the param is one string, and `[...slug]` is required (`/docs/[...slug]` does not match `/docs`). Repeatable params (`[slug]+`, `[[slug]]+`) are the same in both modes.
 
 Routes are sorted by segment priority within each level: static segments first, then dynamic, optional, and catchall last.
 
@@ -331,7 +348,12 @@ vueRouterToRou3('/users/:id(\\d+)').patterns
 
 vueRouterToRou3('/:pathMatch(.*)*').patterns
 // => ['/:pathMatch(.*)']
+
+vueRouterToRou3('/b/:rest(.*)?/c').patterns
+// => ['/b/c', '/b/:rest(.*)/c']
 ```
+
+Before another segment, rou3's `(.*)` cannot be empty, so an optional catch-all there also emits the path without it.
 
 With `collapse: true`, each path becomes a canonical pattern built from static segments, positionally named single-segment params (`:_0`, `:_1`, and so on), and at most one trailing `**` catch-all. This is useful for route-rule keys and other targets that care about the shape of a route rather than its param names: `/products/:id` and `/products/:slug` both collapse to `/products/:_0`. A bare whole-segment param (`:id`) maps exactly to a single-segment param, so no issue is reported and later segments stay intact. A bare optional param expands into both variants (`/foo/:id?/bar` becomes `/foo/bar` and `/foo/:_0/bar`). Anything else (a regexp constraint, a partial segment like `prefix-:id`, a repeatable param, or optional params whose variants would exceed `maxExpansions`) collapses into a `**` catch-all from that segment onwards, with a `collapsed` issue. Enumerable params are still expanded first, so the pattern stays as narrow as possible. The output uses no wildcards or modifiers besides `**`, so it matches the same paths in rou3 0.x, rou3 1.x and radix3, except for static text that has to be escaped (`:`, `(`, `)`, `{`, `}`, `*`): radix3 does not unescape any of these, and rou3 0.x does not unescape `\*`.
 
@@ -422,6 +444,8 @@ interface ToVueRouterSegmentOptions {
    * unless other tokens follow it in the same segment.
    */
   hasSucceeding?: boolean
+  /** How to emit catch-alls, as in `toVueRouter4`. @default 'repeatable' */
+  catchall?: 'repeatable' | 'single'
 }
 ```
 
@@ -431,6 +455,8 @@ import { parseSegment, toVueRouterSegment } from 'unrouting'
 toVueRouterSegment(parseSegment('[id]')) // => ':id()'
 toVueRouterSegment(parseSegment('[[opt]]')) // => ':opt?'
 toVueRouterSegment(parseSegment('[...slug]')) // => ':slug(.*)*'
+toVueRouterSegment(parseSegment('[...slug]'), { catchall: 'single' }) // => ':slug(.*)'
+toVueRouterSegment(parseSegment('[[...slug]]'), { catchall: 'single' }) // => ':slug(.*)?'
 toVueRouterSegment(parseSegment('prefix-[slug]')) // => 'prefix-:slug()'
 
 // i18n use case – parse a custom locale path segment
@@ -439,12 +465,17 @@ const path = `/${toVueRouterSegment(tokens)}`
 // => '/:foo()_:bar()\::buz([^/]*)*_buz_:qux?'
 ```
 
-### `toVueRouterPath(segments)`
+### `toVueRouterPath(segments, options?)`
 
 Convert an array of parsed path segments into a full Vue Router 4 path string. Automatically determines `hasSucceeding` per segment so that mid-path catchalls use the restrictive `([^/]*)*` pattern and terminal catchalls use `(.*)*`.
 
 ```ts
-function toVueRouterPath(segments: ParsedPathSegment[]): string
+function toVueRouterPath(segments: ParsedPathSegment[], options?: ToVueRouterPathOptions): string
+
+interface ToVueRouterPathOptions {
+  /** How to emit catch-alls, as in `toVueRouter4`. @default 'repeatable' */
+  catchall?: 'repeatable' | 'single'
+}
 ```
 
 ```js
@@ -458,6 +489,9 @@ toVueRouterPath(parsePath(['[...slug]/suffix.vue'])[0].segments)
 
 toVueRouterPath(parsePath(['prefix/[...slug].vue'])[0].segments)
 // => '/prefix/:slug(.*)*'     (terminal catchall)
+
+toVueRouterPath(parsePath(['[[...slug]]/suffix.vue'])[0].segments, { catchall: 'single' })
+// => '/:slug(.*)?/suffix'
 ```
 
 ### `parsePath(filePaths, options?)`
@@ -525,7 +559,10 @@ function parseSegment(
 ): ParsedPathSegmentToken[]
 
 // Token types: 'static' | 'dynamic' | 'optional' | 'catchall' |
-//              'repeatable' | 'optional-repeatable' | 'group'
+//              'optional-catchall' | 'repeatable' | 'optional-repeatable' | 'group'
+
+parseSegment('[[...slug]]')
+// [{ type: 'optional-catchall', value: 'slug' }]
 ```
 
 ### `walkTree(tree, visitor)`

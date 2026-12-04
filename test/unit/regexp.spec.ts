@@ -8,6 +8,7 @@ const greedyParams: Record<string, string> = {
   'repeatable': '[^/]+(?:/[^/]+)*',
   'optional-repeatable': '[^/]*(?:/[^/]+)*',
   'catchall': '.*',
+  'optional-catchall': '.*',
 }
 
 /** Reference matcher: the same route as a plain greedy left-to-right pattern. */
@@ -24,7 +25,7 @@ function greedyRegExp(file: string): RegExp {
       else if (token.type !== 'group')
         re += `(?<${key}>${greedyParams[token.type]})`
     }
-    const isOptional = segment.every(t => t.type === 'optional' || t.type === 'catchall' || t.type === 'group' || t.type === 'optional-repeatable')
+    const isOptional = segment.every(t => t.type === 'optional' || t.type === 'catchall' || t.type === 'optional-catchall' || t.type === 'group' || t.type === 'optional-repeatable')
     if (re) {
       source += isOptional
         ? `(?:\\/${re})?`

@@ -61,9 +61,9 @@ describe('parsing vue file paths', () => {
     `)
   })
 
-  it('parses optional catch-all segments as catchall tokens', () => {
+  it('parses optional catch-all segments as optional-catchall tokens', () => {
     expect(parseSegment('[[...slug]]')).toEqual([
-      { type: 'catchall', value: 'slug' },
+      { type: 'optional-catchall', value: 'slug' },
     ])
     expect(parseSegment('[...slug]')).toEqual([
       { type: 'catchall', value: 'slug' },
@@ -77,8 +77,20 @@ describe('parsing vue file paths', () => {
         { type: 'dynamic', value: 'id' },
       ],
       [
-        { type: 'catchall', value: 'slug' },
+        { type: 'optional-catchall', value: 'slug' },
       ],
+    ])
+  })
+
+  it('parses optional catch-alls mixed with static text', () => {
+    expect(parseSegment('a-[[...p]]-b')).toEqual([
+      { type: 'static', value: 'a-' },
+      { type: 'optional-catchall', value: 'p' },
+      { type: 'static', value: '-b' },
+    ])
+    expect(parseSegment('[[...a]][...b]')).toEqual([
+      { type: 'optional-catchall', value: 'a' },
+      { type: 'catchall', value: 'b' },
     ])
   })
 

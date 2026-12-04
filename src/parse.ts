@@ -18,7 +18,7 @@ export interface ParsePathOptions {
   roots?: string[]
 }
 
-export type SegmentType = 'static' | 'dynamic' | 'optional' | 'catchall' | 'group' | 'repeatable' | 'optional-repeatable'
+export type SegmentType = 'static' | 'dynamic' | 'optional' | 'catchall' | 'optional-catchall' | 'group' | 'repeatable' | 'optional-repeatable'
 
 export interface ParsedPathSegmentToken {
   type: SegmentType
@@ -177,15 +177,20 @@ export function parseSegment(segment: string, absolutePath?: string, warn?: (mes
     ]
   }
 
-  type State = 'initial' | SegmentType
+  type State = 'initial' | Exclude<SegmentType, 'optional-catchall'>
   let state: State = 'initial'
   let i = 0
   let buffer = ''
   let optionalCatchall = false
   const tokens: ParsedPathSegmentToken[] = []
 
-  function flush(type: SegmentType) {
-    tokens.push({ type, value: buffer })
+  function flush(type: State) {
+    tokens.push({
+      type: type === 'catchall' && optionalCatchall
+        ? 'optional-catchall'
+        : type as SegmentType,
+      value: buffer,
+    })
     buffer = ''
   }
 
